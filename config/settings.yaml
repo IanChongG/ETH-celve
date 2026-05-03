@@ -1,0 +1,26 @@
+exchange:
+  name: okx
+  symbol: ETH/USDT:USDT
+  testnet: true
+  timeframe: 15m
+indicators:
+  dema_long:
+    length: 169
+  dema_short:
+    length: 144
+  supertrend:
+    atr_multiplier: 4.0
+    atr_period: 8
+logging:
+  file: logs/bot.log
+  level: INFO
+  retention: 7 days
+  rotation: 10 MB
+risk:
+  candle_strength: 0.6
+  min_stop_distance_pct: 0.0032
+  order_size_eth: 0.1
+  vol_multiplier: 0.75
+runner:
+  poll_interval_seconds: 15
+test_key: test_val

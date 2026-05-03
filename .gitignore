@@ -1,0 +1,10 @@
+.env
+__pycache__/
+*.pyc
+*.pyo
+logs/
+data/state.json
+.claude/
+everything-claude-code/
+data/trades.db
+distlogs/

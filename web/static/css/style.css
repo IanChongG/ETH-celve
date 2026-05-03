@@ -1,0 +1,27 @@
+/* style.css - Dark theme for trading dashboard */
+:root {
+    --bg-primary: #1a1a2e;
+    --bg-card: #16213e;
+    --text-primary: #e0e0e0;
+    --accent-green: #26a69a;
+    --accent-red: #ef5350;
+    --accent-blue: #42a5f5;
+    --border-color: #2a2a4a;
+}
+body { background: var(--bg-primary); color: var(--text-primary); min-height: 100vh; }
+header { background: var(--bg-card) !important; border-bottom: 1px solid var(--border-color) !important; padding: 0.5rem 1rem !important; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+footer { background: var(--bg-card) !important; border-top: 1px solid var(--border-color) !important; padding: 0.4rem 1rem !important; font-size: 0.8rem; color: #888; display: flex; justify-content: space-between; }
+main { padding: 1rem 1.5rem !important; max-width: 1600px; margin: 0 auto; }
+.status-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.status-running { background: var(--accent-green); box-shadow: 0 0 6px var(--accent-green); }
+.status-stopped { background: var(--accent-red); }
+tab-content { display: none; } tab-content.active { display: block; }
+nav button.active { background: var(--accent-blue) !important; border-color: var(--accent-blue) !important; }
+#log-stream { height: 300px; overflow-y: auto; font-family: Consolas, monospace; font-size: 0.8rem; background: #0d1117; color: #c9d1d9; padding: 0.5rem; border-radius: 4px; white-space: pre-wrap; line-height: 1.4; border: 1px solid var(--border-color); }
+.log-info { color: #7ee787; } .log-warn { color: #d29922; } .log-error { color: #f85149; }
+#position-info { font-family: monospace; font-size: 0.9rem; background: var(--bg-card); border: 1px solid var(--border-color); padding: 0.75rem; border-radius: 4px; white-space: pre-wrap; min-height: 80px; }
+#chart-container { border: 1px solid var(--border-color); border-radius: 4px; background: var(--bg-primary); min-height: 400px; }
+.card { background: var(--bg-card) !important; border: 1px solid var(--border-color) !important; }
+.dashboard-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 1rem; }
+@media (max-width: 900px) { .dashboard-grid { grid-template-columns: 1fr; } }
+button.contrast { font-weight: bold; }
