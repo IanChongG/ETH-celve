@@ -23,4 +23,3 @@ risk:
   vol_multiplier: 0.75
 runner:
   poll_interval_seconds: 15
-test_key: test_val

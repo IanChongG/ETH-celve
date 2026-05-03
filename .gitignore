@@ -6,5 +6,11 @@ logs/
 data/state.json
 .claude/
 everything-claude-code/
-data/trades.db
+data/
 distlogs/
+*.db
+*.sqlite3
+.coverage
+htmlcov/
+.venv/
+venv/
