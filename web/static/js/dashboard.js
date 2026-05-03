@@ -1,11 +1,15 @@
 /**
  * dashboard.js - Dashboard tab logic: position panel, account overview, log stream.
  * Listens to WebSocket events and updates DOM accordingly.
+ * Supports infinite-scroll: auto-loads older K-line data when user scrolls left.
  */
 var Dashboard = (function() {
     'use strict';
     var logMaxLines = 200;
-    var chartInitialized = false;
+    var chartReady = false;
+    var defaultLimit = 1000;
+    var isLoadingMore = false;
+    var allDataLoaded = false;
 
     function init() {
         document.addEventListener('ws-message', _onWSEvent);
@@ -56,27 +60,84 @@ var Dashboard = (function() {
     }
 
     function _loadChartHistory() {
-        fetch('/api/candles?limit=200')
+        var url = '/api/candles?limit=' + defaultLimit;
+        fetch(url)
             .then(function(r) { return r.json(); })
             .then(function(data) {
-                if (data.bars && data.bars.length > 0 && typeof KLineChart !== 'undefined') {
-                    KLineChart.init('chart-container');
+                if (typeof KLineChart === 'undefined') return;
+                KLineChart.init('chart-container');
+                chartReady = true;
+                if (data.bars && data.bars.length > 0) {
                     KLineChart.loadHistory(data.bars);
-                    chartInitialized = true;
                 }
+                _updateBarCount();
+                _setupAutoLoad();
             })
             .catch(function(err) { console.error('Failed to load candles:', err); });
     }
 
+    function _setupAutoLoad() {
+        if (typeof KLineChart === 'undefined' || !KLineChart.onVisibleRangeChange) return;
+        KLineChart.onVisibleRangeChange(function(range) {
+            if (isLoadingMore || allDataLoaded) return;
+            var earliest = KLineChart.getEarliestBarTime();
+            if (earliest === null) return;
+            // If visible range includes or is near the earliest loaded bar, fetch older data
+            if (range.from <= earliest) {
+                _loadOlderBars(earliest);
+            }
+        });
+    }
+
+    function _loadOlderBars(beforeTime) {
+        if (isLoadingMore || allDataLoaded) return;
+        isLoadingMore = true;
+        var beforeISO = new Date(beforeTime * 1000).toISOString().slice(0, 19);
+        var url = '/api/candles?limit=' + defaultLimit + '&before=' + encodeURIComponent(beforeISO);
+        fetch(url)
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (!data.bars || data.bars.length === 0) {
+                    allDataLoaded = true;
+                    isLoadingMore = false;
+                    return;
+                }
+                if (data.bars.length <= 1) {
+                    allDataLoaded = true;
+                }
+                if (typeof KLineChart !== 'undefined') {
+                    KLineChart.prependHistory(data.bars);
+                }
+                _updateBarCount();
+                // Set isLoadingMore AFTER prependHistory to prevent
+                // setVisibleRange from triggering another immediate fetch
+                isLoadingMore = false;
+            })
+            .catch(function(err) {
+                isLoadingMore = false;
+                console.error('Failed to load older candles:', err);
+            });
+    }
+
+    function _updateBarCount() {
+        var info = document.getElementById('chart-bar-count');
+        if (!info || typeof KLineChart === 'undefined') return;
+        var t = KLineChart.getEarliestBarTime();
+        if (t) {
+            var d = new Date(t * 1000);
+            var ds = d.toISOString().slice(0, 10);
+            info.textContent = '(← ' + ds + '  ·  滚轮缩放 | 拖拽平移)';
+        }
+    }
+
     function _onBar(barData) {
-        if (!chartInitialized && typeof LightweightCharts !== 'undefined') {
+        if (!chartReady && typeof KLineChart !== 'undefined') {
             KLineChart.init('chart-container');
-            chartInitialized = true;
+            chartReady = true;
         }
         if (typeof KLineChart !== 'undefined') {
             KLineChart.updateBar(barData);
         }
-        document.getElementById('last-update');
         var lu = document.getElementById('last-update');
         if (lu) lu.textContent = '最后K线: ' + (barData.time || '');
     }

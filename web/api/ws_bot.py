@@ -26,7 +26,7 @@ async def websocket_bot(websocket: WebSocket):
             current = svc.is_running()
             if current != last_running:
                 await websocket.send_json(
-                    {"type": "status", "data": {"running": current, "dry_run": False}}
+                    {"type": "status", "data": {"running": current, "dry_run": svc._dry_run}}
                 )
                 last_running = current
             await asyncio.sleep(0.5)
