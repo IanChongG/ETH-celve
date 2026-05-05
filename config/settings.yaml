@@ -3,6 +3,9 @@ exchange:
   symbol: ETH/USDT:USDT
   testnet: true
   timeframe: 15m
+  api_key: f7436432-627e-4232-8e03-15100b5d80f5
+  secret: 8471A240E43EE358F59E835A078F943C
+  passphrase: "@Lljj040819"
 indicators:
   dema_long:
     length: 169
@@ -18,9 +21,12 @@ logging:
   rotation: 10 MB
 risk:
   candle_strength: 0.6
-  min_stop_distance_pct: 0.0032
+  min_stop_distance_pct: 0.0050
   order_size_eth: 0.1
   vol_multiplier: 0.75
+  exit_mode: st_flip
+  adx_threshold: 0
+  capital_pct: 3.0
+  max_hold_bars: 140
 runner:
-  poll_interval_seconds: 15
-test_key: test_val
+  poll_interval_seconds: 5

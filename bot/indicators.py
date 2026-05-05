@@ -140,6 +140,85 @@ def compute_supertrend(
     return result
 
 
+def compute_adaptive_supertrend(
+    df: pd.DataFrame, atr_period: int = 8, base_mult: float = 4.0
+) -> pd.DataFrame:
+    """Adaptive Supertrend: multiplier adjusts with volatility.
+
+    multiplier = base_mult + (ATR(20) / close * 100)
+    Clamped to [2.5, 5.5] range.
+    """
+    atr_20 = _compute_atr(df, 20)
+    close = df["close"].astype(float)
+
+    # Adaptive multiplier: higher in volatile markets, lower in calm
+    raw_mult = base_mult + (atr_20 / close * 100)
+    adaptive_mult = raw_mult.clip(lower=2.5, upper=5.5)
+
+    # Compute Supertrend with adaptive multiplier per bar
+    atr = _compute_atr(df, atr_period)
+    hl2 = (df["high"] + df["low"]) / 2
+
+    basic_upper = hl2 + adaptive_mult * atr
+    basic_lower = hl2 - adaptive_mult * atr
+
+    final_upper = pd.Series(np.nan, index=df.index, dtype=float)
+    final_lower = pd.Series(np.nan, index=df.index, dtype=float)
+    st_dir = pd.Series(0, index=df.index, dtype=int)
+
+    start = atr.first_valid_index()
+    if start is None:
+        result = pd.DataFrame(index=df.index)
+        result[f"SUPERT_{atr_period}_{base_mult}"] = pd.Series(np.nan, index=df.index, dtype=float)
+        result[f"SUPERTd_{atr_period}_{base_mult}"] = st_dir
+        return result
+
+    start_idx = df.index.get_loc(start)
+    final_lower.iloc[start_idx] = basic_lower.iloc[start_idx]
+    final_upper.iloc[start_idx] = basic_upper.iloc[start_idx]
+    st_dir.iloc[start_idx] = 1
+
+    for i in range(start_idx + 1, len(df)):
+        if pd.isna(atr.iloc[i]):
+            continue
+
+        bl = basic_lower.iloc[i]
+        bu = basic_upper.iloc[i]
+        prev_fl = final_lower.iloc[i - 1]
+        prev_fu = final_upper.iloc[i - 1]
+        prev_close_val = close.iloc[i - 1]
+        prev_dir = st_dir.iloc[i - 1]
+
+        if not np.isnan(prev_fl) and prev_close_val > prev_fl:
+            final_lower.iloc[i] = max(bl, prev_fl)
+        else:
+            final_lower.iloc[i] = bl
+
+        if not np.isnan(prev_fu) and prev_close_val < prev_fu:
+            final_upper.iloc[i] = min(bu, prev_fu)
+        else:
+            final_upper.iloc[i] = bu
+
+        if prev_dir == -1 and close.iloc[i] > prev_fu:
+            st_dir.iloc[i] = 1
+        elif prev_dir == 1 and close.iloc[i] < prev_fl:
+            st_dir.iloc[i] = -1
+        else:
+            st_dir.iloc[i] = prev_dir
+
+    st_value = pd.Series(np.nan, index=df.index, dtype=float)
+    for i in range(start_idx, len(df)):
+        if st_dir.iloc[i] == 1:
+            st_value.iloc[i] = final_lower.iloc[i]
+        elif st_dir.iloc[i] == -1:
+            st_value.iloc[i] = final_upper.iloc[i]
+
+    result = pd.DataFrame(index=df.index)
+    result[f"SUPERT_{atr_period}_{base_mult}"] = st_value
+    result[f"SUPERTd_{atr_period}_{base_mult}"] = st_dir
+    return result
+
+
 def compute_tunnel(df: pd.DataFrame, short_len: int, long_len: int) -> pd.DataFrame:
     dema_short = compute_dema(df["close"], short_len)
     dema_long = compute_dema(df["close"], long_len)
@@ -152,9 +231,63 @@ def compute_tunnel(df: pd.DataFrame, short_len: int, long_len: int) -> pd.DataFr
     return result
 
 
+def compute_adx(df: pd.DataFrame, period: int = 14) -> pd.Series:
+    """ADX (Average Directional Index) measuring trend strength (0-100).
+
+    Uses Wilder's smoothing (RMA) matching TradingView's ta.dmi().
+    ADX > 25 indicates strong trend; ADX < 20 indicates choppy/range-bound.
+    """
+    high = df["high"].astype(float)
+    low = df["low"].astype(float)
+    close = df["close"].astype(float)
+    prev_high = high.shift(1)
+    prev_low = low.shift(1)
+    prev_close = close.shift(1)
+
+    # True Range
+    tr = pd.concat([
+        high - low,
+        (high - prev_close).abs(),
+        (low - prev_close).abs(),
+    ], axis=1).max(axis=1)
+
+    # Directional Movement
+    plus_dm = high - prev_high
+    minus_dm = prev_low - low
+
+    # +DM: only positive, and must be > -DM on same bar
+    plus_dm = plus_dm.where((plus_dm > 0) & (plus_dm > minus_dm), 0.0)
+    minus_dm = minus_dm.where((minus_dm > 0) & (minus_dm > plus_dm), 0.0)
+
+    # Smooth with RMA (Wilder's)
+    atr_smooth = _rma(tr, period)
+    plus_di_raw = _rma(plus_dm, period)
+    minus_di_raw = _rma(minus_dm, period)
+
+    # +DI and -DI (avoid division by zero)
+    plus_di = pd.Series(np.where(atr_smooth > 0, plus_di_raw / atr_smooth * 100, 0),
+                        index=df.index)
+    minus_di = pd.Series(np.where(atr_smooth > 0, minus_di_raw / atr_smooth * 100, 0),
+                         index=df.index)
+
+    # DX and ADX
+    di_sum = plus_di + minus_di
+    dx = pd.Series(np.where(di_sum > 0, (plus_di - minus_di).abs() / di_sum * 100, 0),
+                   index=df.index)
+    adx = _rma(dx, period)
+
+    return adx
+
+
 def compute_all_indicators(df: pd.DataFrame, config: dict) -> pd.DataFrame:
     st_cfg = config["indicators"]["supertrend"]
-    st = compute_supertrend(df, st_cfg["atr_period"], st_cfg["atr_multiplier"])
+
+    # Use adaptive Supertrend if configured
+    use_adaptive = config.get("risk", {}).get("adaptive_supertrend", False)
+    if use_adaptive:
+        st = compute_adaptive_supertrend(df, st_cfg["atr_period"], st_cfg["atr_multiplier"])
+    else:
+        st = compute_supertrend(df, st_cfg["atr_period"], st_cfg["atr_multiplier"])
 
     ds_cfg = config["indicators"]["dema_short"]
     dl_cfg = config["indicators"]["dema_long"]
@@ -163,6 +296,9 @@ def compute_all_indicators(df: pd.DataFrame, config: dict) -> pd.DataFrame:
     vol_sma = df["volume"].rolling(20).mean()
     vol_sma.name = "vol_sma_20"
 
+    adx = compute_adx(df, period=14)
+
     df = df.join(st).join(tunnel)
     df["vol_sma_20"] = vol_sma
+    df["adx_14"] = adx
     return df

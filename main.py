@@ -2,7 +2,7 @@
 """
 ETH Perpetual Contract Trading Bot
 Strategy: Supertrend + DEMA Tunnel
-Exchange: Binance Futures (testnet)
+Exchange: OKX (demo trading)
 """
 
 import argparse

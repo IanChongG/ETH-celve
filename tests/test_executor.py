@@ -7,7 +7,6 @@ import pytest
 import json
 import os
 import tempfile
-from dataclasses import dataclass
 
 
 # ── Fake exchange for testing ────────────────────────────────────────

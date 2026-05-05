@@ -12,9 +12,10 @@ from loguru import logger
 
 class ExchangeClient:
     def __init__(self, config: dict):
-        self.api_key = os.getenv("OKX_DEMO_API_KEY", "")
-        self.secret = os.getenv("OKX_DEMO_SECRET", "")
-        self.passphrase = os.getenv("OKX_DEMO_PASSPHRASE", "")
+        ex = config.get("exchange", {})
+        self.api_key = os.getenv("OKX_DEMO_API_KEY", "") or ex.get("api_key", "")
+        self.secret = os.getenv("OKX_DEMO_SECRET", "") or ex.get("secret", "")
+        self.passphrase = os.getenv("OKX_DEMO_PASSPHRASE", "") or ex.get("passphrase", "")
 
         # ETH/USDT:USDT → ETH-USDT-SWAP
         base = config["exchange"]["symbol"].replace("/", "-").replace(":USDT", "-SWAP")
@@ -125,7 +126,6 @@ class ExchangeClient:
         all_rows = {}
         after_ms = int(datetime.now().timestamp() * 1000)
         target_start_ms = int((datetime.now() - timedelta(days=400)).timestamp() * 1000)
-        last_added = 0  # noqa: F841
 
         for batch in range(5000):
             params = {
@@ -166,7 +166,6 @@ class ExchangeClient:
             if added == 0:
                 break
 
-            _last_added = batch  # noqa: F841
             if oldest <= target_start_ms:
                 logger.info(
                     f"  Reached 400-day target at oldest={datetime.fromtimestamp(oldest / 1000).isoformat()}"
@@ -209,9 +208,10 @@ class ExchangeClient:
             pos = float(p.get("pos", 0))
             if pos != 0:
                 side = "LONG" if p.get("posSide") == "long" else "SHORT"
+                ct_val = float(p.get("ctVal", 0.1))  # contract value in ETH
                 return {
                     "side": side,
-                    "size": abs(pos),
+                    "size": abs(pos * ct_val),  # convert contracts → ETH
                     "entry_price": float(p.get("avgPx", 0)),
                 }
         return None
@@ -223,12 +223,9 @@ class ExchangeClient:
     def create_market_order(
         self, side: str, amount: float, reduce_only: bool = False
     ) -> dict:
-        order_side = "buy" if side.lower() == "buy" else "sell"
-        # posSide: "long" for buy-to-open or sell-to-close; "short" for sell-to-open or buy-to-close
-        if reduce_only:
-            pos_side = "long" if order_side == "sell" else "short"
-        else:
-            pos_side = "long" if order_side == "buy" else "short"
+        from bot.order_side import resolve_order_side
+
+        order_side, pos_side = resolve_order_side(side, reduce_only)
         body = {
             "instId": self.symbol,
             "tdMode": "cross",
@@ -247,11 +244,9 @@ class ExchangeClient:
         self, side: str, amount: float, price: float, reduce_only: bool = False
     ) -> dict:
         """Place a limit order at specified price."""
-        order_side = "buy" if side.lower() == "buy" else "sell"
-        if reduce_only:
-            pos_side = "long" if order_side == "sell" else "short"
-        else:
-            pos_side = "long" if order_side == "buy" else "short"
+        from bot.order_side import resolve_order_side
+
+        order_side, pos_side = resolve_order_side(side, reduce_only)
         body = {
             "instId": self.symbol,
             "tdMode": "cross",
@@ -298,8 +293,9 @@ class ExchangeClient:
         self, side: str, amount: float, stop_price: float, limit_price: float
     ) -> dict:
         """Place a stop-limit algo order (limit execution when stop triggers)."""
-        order_side = "buy" if side.lower() == "buy" else "sell"
-        pos_side = "long" if side.lower() == "sell" else "short"
+        from bot.order_side import resolve_order_side
+
+        order_side, pos_side = resolve_order_side(side, reduce_only=True)
         body = {
             "instId": self.symbol,
             "tdMode": "cross",
@@ -320,10 +316,9 @@ class ExchangeClient:
     def create_stop_market_order(
         self, side: str, amount: float, stop_price: float
     ) -> dict:
-        # Use OKX algo order endpoint for pure stop-loss (no market execution on placement)
-        # side is "sell" (close long) or "buy" (close short)
-        order_side = "buy" if side.lower() == "buy" else "sell"
-        pos_side = "long" if side.lower() == "sell" else "short"
+        from bot.order_side import resolve_order_side
+
+        order_side, pos_side = resolve_order_side(side, reduce_only=True)
         body = {
             "instId": self.symbol,
             "tdMode": "cross",
@@ -352,8 +347,8 @@ class ExchangeClient:
                     "/api/v5/trade/cancel-algos",
                     [{"instId": self.symbol, "algoId": a["algoId"]}],
                 )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.error("Failed to cancel algo orders: {}", e)
 
     @retry(
         stop=stop_after_attempt(3),

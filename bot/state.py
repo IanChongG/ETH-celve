@@ -27,6 +27,13 @@ class BotState:
         self.position_size: float | None = None  # ETH
         self.last_exit_idx: int | None = None
 
+    @property
+    def entry_price(self) -> float | None:
+        """Convenience: entry price from key_bar.close. None if no position."""
+        if self.key_bar is not None:
+            return self.key_bar.close
+        return None
+
     def is_in_position(self) -> bool:
         return self.position_side is not None
 
@@ -73,8 +80,23 @@ class BotState:
     def load(self) -> None:
         if not os.path.exists(self.state_file):
             return
-        with open(self.state_file, "r", encoding="utf-8") as f:
-            data = json.load(f)
+        try:
+            with open(self.state_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (json.JSONDecodeError, OSError, ValueError) as e:
+            logger.warning("State file corrupted ({}), resetting to clean state", e)
+            # Try loading the .tmp backup if it exists
+            tmp = self.state_file + ".tmp"
+            if os.path.exists(tmp):
+                try:
+                    with open(tmp, "r", encoding="utf-8") as f:
+                        data = json.load(f)
+                    logger.info("Recovered state from .tmp backup")
+                except Exception:
+                    logger.warning("Backup also corrupted, starting fresh")
+                    return
+            else:
+                return
         self.position_side = data.get("position_side")
         if data.get("key_bar"):
             self.key_bar = KeyBarData(**data["key_bar"])

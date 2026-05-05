@@ -26,7 +26,7 @@ def score(stats: dict) -> float:
     return ret_score - dd_penalty + sharpe_score
 
 
-def make_config(st_atr_p, st_atr_m, dema_s, dema_l, vol_mult, candle_strength, min_sl):
+def make_config(st_atr_p, st_atr_m, dema_s, dema_l, vol_mult, candle_strength, min_sl, adx_threshold=25):
     return {
         "indicators": {
             "supertrend": {"atr_period": st_atr_p, "atr_multiplier": st_atr_m},
@@ -37,6 +37,7 @@ def make_config(st_atr_p, st_atr_m, dema_s, dema_l, vol_mult, candle_strength, m
             "min_stop_distance_pct": min_sl,
             "vol_multiplier": vol_mult,
             "candle_strength": candle_strength,
+            "adx_threshold": adx_threshold,
         },
     }
 
@@ -136,6 +137,7 @@ def main():
     vol_mult_vals = [0, 0.25, 0.5, 0.75]
     strength_vals = [0.0, 0.3, 0.6]
     min_sl_vals = [0.002, 0.0032, 0.005]
+    adx_vals = [0, 20, 25, 30]
 
     stage3_results = []
     for r in stage2_results[:5]:
@@ -144,9 +146,9 @@ def main():
         st_m = c["indicators"]["supertrend"]["atr_multiplier"]
         ds = c["indicators"]["dema_short"]["length"]
         dl = c["indicators"]["dema_long"]["length"]
-        for vm, cs, ms in product(vol_mult_vals, strength_vals, min_sl_vals):
-            cfg = make_config(st_p, st_m, ds, dl, vm, cs, ms)
-            label = f"ST({st_p},{st_m}) DEMA({ds}/{dl}) vol={vm} str={cs} sl={ms}"
+        for vm, cs, ms, adx in product(vol_mult_vals, strength_vals, min_sl_vals, adx_vals):
+            cfg = make_config(st_p, st_m, ds, dl, vm, cs, ms, adx)
+            label = f"ST({st_p},{st_m}) DEMA({ds}/{dl}) vol={vm} str={cs} sl={ms} adx={adx}"
             r3 = run_and_score(cfg, df, label)
             stage3_results.append(r3)
 
@@ -162,7 +164,7 @@ def main():
     header = (f"  {'Rank':<5} {'Score':<8} {'Return%':<9} {'MaxDD%':<8} "
               f"{'Sharpe':<7} {'WR%':<6} {'Trades':<7} {'Liq':<4} "
               f"{'ST(P,M)':<12} {'DEMA(s/l)':<14} "
-              f"{'Vol':<5} {'Str':<5} {'MinSL':<7}")
+              f"{'Vol':<5} {'Str':<5} {'MinSL':<7} {'ADX':<5}")
     print(header)
     print("  " + "-" * 95)
 
@@ -176,11 +178,12 @@ def main():
         vm = c["risk"]["vol_multiplier"]
         cs = c["risk"]["candle_strength"]
         ms = c["risk"]["min_stop_distance_pct"]
+        adx = c["risk"].get("adx_threshold", 0)
         print(f"  {rank:<5} {r['score']:<8.1f} {s['total_return']:<+9.1f} "
               f"{s['max_drawdown']:<8.1f} {s['sharpe']:<7.2f} {s['win_rate']:<6.1f} "
               f"{s['total_trades']:<7} {s['liquidations']:<4} "
               f"({st_p},{st_m:<4.1f})  ({ds}/{dl:<4})       "
-              f"{vm:<5.2f} {cs:<5.2f} {ms:<7.4f}")
+              f"{vm:<5.2f} {cs:<5.2f} {ms:<7.4f} {adx:<5}")
 
     # 最优组合月度明细
     best = all_results[0]
@@ -215,6 +218,7 @@ def main():
             "vol_multiplier": c["risk"]["vol_multiplier"],
             "candle_strength": c["risk"]["candle_strength"],
             "min_sl_pct": c["risk"]["min_stop_distance_pct"],
+            "adx_threshold": c["risk"].get("adx_threshold", 0),
             "return": r["stats"]["total_return"],
             "max_dd": r["stats"]["max_drawdown"],
             "sharpe": r["stats"]["sharpe"],
